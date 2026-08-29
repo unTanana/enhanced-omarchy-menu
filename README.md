@@ -1,4 +1,4 @@
-# Elmiez Menu
+# Enhanced Omarchy Menu
 
 An [Omarchy](https://omarchy.org/) menu plugin fork with Alfred-style extras:
 
@@ -9,7 +9,7 @@ An [Omarchy](https://omarchy.org/) menu plugin fork with Alfred-style extras:
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/unTanana/elmiez-menu.git --enable
+omarchy plugin add https://github.com/unTanana/enhanced-omarchy-menu.git --enable
 ```
 
 File search uses `fd`, which is included with Omarchy.
