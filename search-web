@@ -1,0 +1,66 @@
+#!/bin/bash
+
+set -euo pipefail
+
+urlencode() {
+  jq -rn --arg value "$1" '$value | @uri'
+}
+
+render_template() {
+  local template="$1" encoded
+  encoded=$(urlencode "$2")
+  template=${template//\{google:baseURL\}/https://www.google.com/}
+  template=${template//\{searchTerms\}/$encoded}
+  template=${template//\{inputEncoding\}/UTF-8}
+  sed -E 's/\{[^}]+\}//g' <<<"$template"
+}
+
+if [[ ${1:-} == --self-test ]]; then
+  [[ $(render_template 'https://example.test/?q={searchTerms}&ie={inputEncoding}' 'a b&c') == 'https://example.test/?q=a%20b%26c&ie=UTF-8' ]]
+  echo ok
+  exit
+fi
+
+print_only=0
+if [[ ${1:-} == --print ]]; then
+  print_only=1
+  shift
+fi
+[[ ${1:-} == -- ]] && shift
+query="$*"
+[[ -n $query ]] || exit 0
+
+browser=$(omarchy-default-browser)
+config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+case "$browser" in
+chromium) profile_root="$config_home/chromium" ;;
+chrome) profile_root="$config_home/google-chrome" ;;
+brave | brave-origin) profile_root="$config_home/BraveSoftware/Brave-Browser" ;;
+edge) profile_root="$config_home/microsoft-edge" ;;
+firefox | zen)
+  ((print_only)) && { printf 'browser-search:%s\n' "$query"; exit; }
+  exec omarchy launch browser --search "$query"
+  ;;
+*)
+  echo "search-web: unsupported default browser: $browser" >&2
+  exit 1
+  ;;
+esac
+
+profile=$(jq -r '.profile.last_used // "Default"' "$profile_root/Local State")
+preferences="$profile_root/$profile/Preferences"
+database="file:$profile_root/$profile/Web Data?mode=ro&immutable=1"
+template=$(jq -r '.default_search_provider_data.template_url_data.url // empty' "$preferences")
+guid=$(jq -r '.default_search_provider.guid // .default_search_provider.synced_guid // empty' "$preferences")
+
+if [[ -z $template && $guid =~ ^[[:alnum:]-]+$ ]]; then
+  template=$(sqlite3 "$database" "select url from keywords where sync_guid = '$guid' limit 1;")
+fi
+if [[ -z $template ]]; then
+  template=$(sqlite3 "$database" 'select url from keywords where prepopulate_id = 1 limit 1;')
+fi
+[[ -n $template ]] || { echo "search-web: default search engine not found" >&2; exit 1; }
+
+url=$(render_template "$template" "$query")
+((print_only)) && { printf '%s\n' "$url"; exit; }
+exec omarchy launch browser "$url"
